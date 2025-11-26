@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Architect - Audio Version</title>
+    <style>
+        /* --- CSS VISUAL STYLE --- */
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Courier New', Courier, monospace; }
+        
+        #ui-layer {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 80%;
+            max-width: 600px;
+            text-align: center;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        #dialog-box {
+            background: rgba(0, 17, 34, 0.85);
+            border: 2px solid #00f3ff;
+            color: #00f3ff;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.3);
+            text-shadow: 0 0 5px #00f3ff;
+            font-size: 1.1rem;
+            pointer-events: auto;
+        }
+
+        .btn-container { display: flex; justify-content: center; gap: 20px; pointer-events: auto; }
+        
+        button {
+            background: #001122;
+            border: 1px solid #00f3ff;
+            color: #fff;
+            padding: 10px 20px;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+        }
+
+        button:hover { background: #00f3ff; color: #000; box-shadow: 0 0 20px #00f3ff; }
+
+        #hud-warning {
+            position: absolute;
+            top: 20%;
+            width: 100%;
+            text-align: center;
+            color: #ff0044;
+            font-size: 2rem;
+            font-weight: bold;
+            text-shadow: 0 0 10px #ff0044;
+            display: none;
+            animation: blink 0.5s infinite alternate;
+        }
+
+        @keyframes blink { from { opacity: 1; } to { opacity: 0.3; } }
+    </style>
+</head>
+<body>
+
+    <div id="hud-warning">WARNING: ROGUE AI DETECTED</div>
+    
+    <div id="ui-layer">
+        <div id="dialog-box">Initializing System...<br><span style="font-size:0.8em; color:white;">(Click anywhere to enable Audio)</span></div>
+        <div class="btn-container" id="choices">
+            </div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // --- AUDIO SYSTEM (PROCEDURAL) ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            const now = audioCtx.currentTime;
+
+            if (type === 'hover') {
+                // High blip
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(800, now);
+                osc.frequency.exponentialRampToValueAtTime(1200, now + 0.05);
+                gainNode.gain.setValueAtTime(0.1, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            } 
+            else if (type === 'select') {
+                // Affirmative low tone
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.exponentialRampToValueAtTime(400, now + 0.1);
+                gainNode.gain.setValueAtTime(0.1, now);
+                gainNode.gain.linearRampToValueAtTime(0, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            }
+            else if (type === 'laser') {
+                // Zap sound
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(1200, now);
+                osc.frequency.exponentialRampToValueAtTime(100, now + 0.2);
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                osc.start(now);
+                osc.stop(now + 0.2);
+            }
+            else if (type === 'shield') {
+                // Low hum
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(100, now);
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.linearRampToValueAtTime(0, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            }
+            else if (type === 'explosion') {
+                // Noise buffer for explosion
+                const bufferSize = audioCtx.sampleRate * 0.5; // 0.5 seconds
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+                noise.connect(gainNode);
+                gainNode.gain.setValueAtTime(0.5, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                noise.start(now);
+            }
+            else if (type === 'warning') {
+                // Siren
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(600, now);
+                osc.frequency.linearRampToValueAtTime(400, now + 0.2);
+                gainNode.gain.setValueAtTime(0.1, now);
+                osc.start(now);
+                osc.stop(now + 0.2);
+            }
+        }
+
+        // --- GAME CONSTANTS ---
+        const STATE = { VOID: 0, TRANSFORM: 1, ENCOUNTER: 2, WIN: 3 };
+        let currentState = STATE.VOID;
+        let earthObj, droneObj, shieldObj;
+        
+        // UI References
+        const dialogBox = document.getElementById('dialog-box');
+        const choiceContainer = document.getElementById('choices');
+        const warningHud = document.getElementById('hud-warning');
+
+        // --- THREE.JS SCENE SETUP ---
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x000000, 0.002);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 15;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0x404040, 2);
+        scene.add(ambientLight);
+        const pointLight = new THREE.PointLight(0xffffff, 2, 100);
+        pointLight.position.set(10, 10, 10);
+        scene.add(pointLight);
+
+        // --- OBJECTS ---
+        function createStars() {
+            const geometry = new THREE.BufferGeometry();
+            const vertices = [];
+            for (let i = 0; i < 2000; i++) vertices.push((Math.random()-0.5)*2000, (Math.random()-0.5)*2000, (Math.random()-0.5)*2000);
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            const material = new THREE.PointsMaterial({ color: 0xffffff, size: 2 });
+            scene.add(new THREE.Points(geometry, material));
+        }
+
+        function createEarth() {
+            const group = new THREE.Group();
+            const coreGeo = new THREE.SphereGeometry(4, 32, 32);
+            const core = new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ color: 0x000000 }));
+            group.add(core);
+            const wireGeo = new THREE.WireframeGeometry(coreGeo);
+            const wireframe = new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x00f3ff }));
+            wireframe.userData = { isWireframe: true };
+            group.add(wireframe);
+            scene.add(group);
+            return group;
+        }
+
+        function createDrone() {
+            const geometry = new THREE.TetrahedronGeometry(1, 0);
+            const material = new THREE.MeshStandardMaterial({ color: 0xff0044, roughness: 0.2, metalness: 0.8 });
+            const drone = new THREE.Mesh(geometry, material);
+            drone.position.set(0, 2, -30); // Spawn further back
+            scene.add(drone);
+            return drone;
+        }
+
+        function createShield() {
+            const geometry = new THREE.SphereGeometry(1.5, 32, 32);
+            const material = new THREE.MeshBasicMaterial({ color: 0x0088ff, transparent: true, opacity: 0.3, side: THREE.DoubleSide });
+            const shield = new THREE.Mesh(geometry, material);
+            camera.add(shield);
+            shield.position.z = -2;
+            shield.visible = false;
+            scene.add(camera);
+            return shield;
+        }
+
+        function fireLaser(targetPos) {
+            playSound('laser'); // PLAY LASER SOUND
+            const material = new THREE.LineBasicMaterial({ color: 0x00ff00, linewidth: 3 });
+            const startVec = new THREE.Vector3(0, -0.5, -1).applyMatrix4(camera.matrixWorld);
+            const geometry = new THREE.BufferGeometry().setFromPoints([startVec, targetPos]);
+            const line = new THREE.Line(geometry, material);
+            scene.add(line);
+            setTimeout(() => { scene.remove(line); geometry.dispose(); }, 100);
+        }
+
+        // --- INIT ---
+        createStars();
+        earthObj = createEarth();
+        shieldObj = createShield();
+
+        dialogBox.innerHTML = "Welcome, Architect. The old world is gone.<br>Choose the foundation for the new one.";
+        
+        const btnTech = document.createElement('button');
+        btnTech.innerText = "1. Technology";
+        btnTech.onmouseenter = () => playSound('hover');
+        btnTech.onclick = () => transformWorld('tech');
+
+        const btnNature = document.createElement('button');
+        btnNature.innerText = "2. Nature";
+        btnNature.onmouseenter = () => playSound('hover');
+        btnNature.onclick = () => transformWorld('nature');
+
+        choiceContainer.appendChild(btnTech);
+        choiceContainer.appendChild(btnNature);
+
+        // Allow audio unlock on click anywhere
+        document.body.addEventListener('click', () => {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }, { once: true });
+
+        // --- LOGIC ---
+        function transformWorld(choice) {
+            playSound('select'); // PLAY SELECT SOUND
+            currentState = STATE.TRANSFORM;
+            choiceContainer.innerHTML = ""; 
+            dialogBox.innerHTML = "Assimilation in progress...";
+            const wireframe = earthObj.children.find(c => c.userData.isWireframe);
+
+            if (choice === 'tech') {
+                wireframe.material.color.setHex(0xff0000); 
+                scene.fog.color.setHex(0x220000);
+            } else {
+                wireframe.material.color.setHex(0x00ff00); 
+                scene.fog.color.setHex(0x001100);
+            }
+
+            setTimeout(startEncounter, 3000);
+        }
+
+        function startEncounter() {
+            currentState = STATE.ENCOUNTER;
+            droneObj = createDrone();
+            warningHud.style.display = "block";
+            playSound('warning'); // PLAY WARNING SOUND
+            dialogBox.innerHTML = "COMMANDS: Hold 'S' for Shield. Press 'H' to Hack.";
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (currentState !== STATE.ENCOUNTER) return;
+            const key = e.key.toLowerCase();
+
+            if (key === 's' && !shieldObj.visible) {
+                shieldObj.visible = true;
+                playSound('shield'); // PLAY SHIELD SOUND
+            }
+            if (key === 'h' && droneObj) {
+                fireLaser(droneObj.position);
+                destroyDrone();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.key.toLowerCase() === 's') shieldObj.visible = false;
+        });
+
+        function destroyDrone() {
+            playSound('explosion'); // PLAY EXPLOSION SOUND
+            currentState = STATE.WIN;
+            warningHud.style.display = "none";
+            dialogBox.innerHTML = "Threat Eliminated. System Secure.";
+            dialogBox.style.color = "#00ff00";
+            dialogBox.style.borderColor = "#00ff00";
+        }
+
+        // --- ANIMATION ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (earthObj) {
+                earthObj.rotation.y += 0.002;
+                earthObj.rotation.x += 0.001;
+            }
+
+            if (currentState === STATE.TRANSFORM) {
+                camera.position.z = THREE.MathUtils.lerp(camera.position.z, 8, 0.02);
+                earthObj.rotation.y += 0.05;
+            }
+
+            if (currentState === STATE.ENCOUNTER && droneObj) {
+                droneObj.position.z += 0.08; // Faster drone
+                droneObj.rotation.z += 0.02;
+
+                if (droneObj.position.z > 12) {
+                    if (shieldObj.visible) {
+                        droneObj.position.z -= 3; // Bounce back
+                        playSound('shield'); // Impact sound
+                    } else {
+                        warningHud.innerText = "CRITICAL FAILURE // SYSTEM CRASH";
+                        dialogBox.innerHTML = "CONNECTION LOST";
+                        playSound('warning');
+                        currentState = STATE.WIN; 
+                    }
+                }
+            }
+
+            if (currentState === STATE.WIN && droneObj) {
+                droneObj.rotation.x += 0.2;
+                droneObj.scale.multiplyScalar(0.9);
+                if (droneObj.scale.x < 0.01) {
+                    scene.remove(droneObj);
+                    droneObj = null;
+                }
+            }
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
